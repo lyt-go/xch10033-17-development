@@ -643,3 +643,13 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
         },
     ],
 }
+
+# ========== 检测导入回单工作流种子（同一批两版表、第3行留样启用、迟到确认等叙事锚点） ==========
+from app.flow_seed import build_flow_seed  # noqa: E402
+
+_flow_seed = build_flow_seed()
+for _module, _rows in _flow_seed.items():
+    if _module.endswith("__append"):
+        SEED_ROWS.setdefault(_module.split("__", 1)[0], []).extend(_rows)
+    else:
+        SEED_ROWS[_module] = _rows

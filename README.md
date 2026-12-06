@@ -11,14 +11,20 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/data/modules.ts              18个业务模块配置
-│   ├── src/api/              统一请求封装
+│   ├── src/views/ImportReceiptView.vue  检测导入回单工作流（导入/签发/留样/复检/回查）
+│   ├── src/data/modules.ts              业务模块配置（18个基础模块 + 回单工作流聚合）
+│   ├── src/api/              统一请求封装（含 import-flow.ts）
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/import_flow.py  检测导入回单工作流接口（注册在通配路由之前）
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/import_flow.py  回单/版本/签发/留样/复检领域引擎
+│   ├── app/services/import_receipt.py  九个回单工作流聚合的通用资源服务
+│   ├── app/flow_seed.py      回单叙事场景种子
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   └── app/store.py          内存/SQLite 数据仓库与示例数据
+├── scripts/verify_import_flow.py  工作流端到端不变量核验（标准库）
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -68,6 +74,52 @@ npm run dev
 | 数据汇总 | `data_summary` | 汇总报表 | 汇总范围、时间周期、详查地块 |
 | 质量控制 | `quality_control` | 质控记录 | 质控项目、质控措施、平行样 |
 | 技术培训 | `training_record` | 培训记录 | 培训主题、培训对象、培训讲师 |
+
+## 检测导入回单工作流（新增）
+
+检测结果除逐条登记外，新增「检测导入回单」批量导入入口与一套以**原检测编号**为锚点的
+版本、签发、留样闭环。前端入口：侧边栏「检测导入回单」（`/import-receipt`，五个页签：
+回单导入 / 待签与签发 / 留样与耗样 / 复检登记 / 原编号回查）；「复检登记」导航直达
+`/qc-recheck?tab=recheck`。
+
+核心不变量（由 `backend/app/services/import_flow.py` 强制，`scripts/verify_import_flow.py`
+按完整叙事回放并断言 78 项）：
+
+- **批量导入与去重**：`POST /api/import-flow/receipts/import` 接收 CSV/TSV 文本（自动识别
+  表头、保留来源文件与物理行号）或行数组；内容指纹一致的相同文件重送返回 `duplicated`，
+  不重建回单/版本/管台账。短路径别名：`POST /api/import-receipts`、
+  `POST /api/detect-import-receipts`。
+- **两版表与修订**：同一检测编号的原表与「另一合格方法」补报分别生成 V1/V2 回单，
+  `revision_record` 独立保留来源文件、行号清单与方法版本；已签发版本冻结在签发时的
+  来源文件/方法，事后到达的新版本只形成修订与「有新修订」案件状态。
+- **主样/平行样独立身份**：以 `检测编号 + 管号` 为身份键；即使样品名称与测值完全相同，
+  不同管号（如 `LY-AS-01-M` / `LY-AS-01-P`）也分别建管、分别计列，绝不合并。
+- **缺单位行拦截**：单位（或样品/管号/项目/测值）缺失的行在回单详情中可见并带
+  `拦截原因`，但 `可签发=false`，不会进入签发结论；整单无可签行时签发被业务拒绝。
+- **唯一签发**：`POST /api/import-flow/signings` 凭原检测编号提交；每个检测编号至多一笔
+  `signing_record`，重复提交返回原签发单（`created:false`）。待签列表见
+  `GET /api/import-flow/pending-signing`，签发历史见 `GET /api/import-flow/signings`。
+- **留样按管号结清**：`POST /api/import-flow/tubes/{管号}/take|consume|return`
+  分别登记取走、按实际管号结清耗样（实验室补发）、未消耗交回；
+  `POST /api/import-flow/bench-confirmations` 送达检测台迟到确认回执并逐管结清。
+  耗样流水（`consumption_record`）只增不改，旧事实永久可查；已消耗管不可交回。
+- **复检核对方法版本**：`POST /api/import-flow/qc-rechecks` 关联回单建复检单，
+  `.../verify-method` 按关联回单快照实际方法/版本并比对，`.../approve` 由质控员核准
+  原检测编号（同步案件质控状态）。
+- **原编号回查**：`GET /api/import-flow/cases/{检测编号}/trace`（别名 `/api/trace/{编号}`）
+  汇总回单版本、修订、唯一签发、各管状态、耗样事实、确认回执、复检记录，并给出
+  「实际消耗管号 / 已取用待确认 / 交回待办 / 何时可继续」的办件结论。
+
+种子数据（`backend/app/flow_seed.py`）预置了任务叙述的中场状态：批次
+`PC-AS-20261206-01`、原检测编号 `JC-AS-20261206-01`、原表回单 `HR-20261206-001`
+（第 3 行为主样管 `LY-AS-01-M`，质控员王丽华已登记启用第一份留样并交检测台，
+确认回执迟到）、第 4 行平行样 `LY-AS-01-P`（同名同值独立管）、第 5 行缺单位拦截行、
+复检单 `FJ-20261206-001`；尚无签发与耗样事实，供回放「导入补报 → 待签提交 →
+补发耗样 → 交回」全过程。
+
+自检：启动后端（默认 `http://127.0.0.1:8000`）后执行
+`python3 scripts/verify_import_flow.py http://127.0.0.1:8000`（脚本仅用标准库，
+会自建三个检测编号覆盖主线、冻结版本与全拦截场景）。
 
 ## 约定
 

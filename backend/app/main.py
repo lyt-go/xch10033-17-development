@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.import_flow import router as import_flow_router
 from app.store import store
 
 app = FastAPI(title="土壤污染详查数据系统", version="1.0.0")
@@ -124,7 +125,7 @@ def cross_link_dashboard():
             },
         },
         "overall": {
-            "total_modules": 18, "plot_count": len(all_plots),
+            "total_modules": len(store.module_names()), "plot_count": len(all_plots),
             "high_risk_total": sum(1 for r in all_risks if r.get("风险等级") == "高风险"),
             "medium_risk_total": sum(1 for r in all_risks if r.get("风险等级") == "中风险"),
             "samples_total": len(all_samples), "detects_total": len(all_detects),
@@ -236,7 +237,11 @@ def management_overview():
     return result
 
 
-# 资源路由含 /api/{module}，必须放在 health / overview / cross-link 之后注册，
+# 检测导入回单工作流路由（多段/短路径）必须在资源通配路由之前注册，
+# 否则 /api/import-receipts 等会被 /api/{module} 当作未知模块吞掉。
+app.include_router(import_flow_router)
+
+# 资源路由含 /api/{module}，必须放在 health / overview / cross-link / import-flow 之后注册，
 # 否则固定路径会被动态路径抢先匹配。
 for module in ROUTERS:
     app.include_router(module.router)

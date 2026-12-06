@@ -20,6 +20,17 @@ from app.services.public_disclose import PublicDiscloseService
 from app.services.data_summary import DataSummaryService
 from app.services.quality_control import QualityControlService
 from app.services.training_record import TrainingRecordService
+from app.services.import_receipt import (
+    ImportReceiptService,
+    DetectionCaseService,
+    RetentionTubeService,
+    ConsumptionRecordService,
+    TubeMovementService,
+    SigningRecordService,
+    QcRecheckService,
+    RevisionRecordService,
+    BenchConfirmationService,
+)
 
 SERVICES: dict[str, BaseModuleService] = {
     "plot_register": PlotRegisterService(),
@@ -40,6 +51,16 @@ SERVICES: dict[str, BaseModuleService] = {
     "data_summary": DataSummaryService(),
     "quality_control": QualityControlService(),
     "training_record": TrainingRecordService(),
+    # ===== 检测导入回单工作流聚合（富操作见 /api/import-flow） =====
+    "import_receipt": ImportReceiptService(),
+    "detection_case": DetectionCaseService(),
+    "retention_tube": RetentionTubeService(),
+    "consumption_record": ConsumptionRecordService(),
+    "tube_movement": TubeMovementService(),
+    "signing_record": SigningRecordService(),
+    "qc_recheck": QcRecheckService(),
+    "revision_record": RevisionRecordService(),
+    "bench_confirmation": BenchConfirmationService(),
 }
 
 
